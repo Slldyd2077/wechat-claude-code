@@ -2,14 +2,16 @@ import { createInterface } from 'node:readline';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { join, basename } from 'node:path';
-import { unlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { unlinkSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 import { WeChatApi } from './wechat/api.js';
 import { saveAccount, loadLatestAccount, type AccountData } from './wechat/accounts.js';
 import { startQrLogin, waitForQrScan } from './wechat/login.js';
 import { createMonitor, type MonitorCallbacks } from './wechat/monitor.js';
 import { createSender } from './wechat/send.js';
+import { pushText } from './wechat/push.js';
 import { downloadImage, extractText, extractFirstImageUrl, extractFirstFileItem, downloadFile } from './wechat/media.js';
 import { createSessionStore, type Session } from './session.js';
 import { routeCommand, type CommandContext, type CommandResult } from './commands/router.js';
@@ -24,6 +26,10 @@ import { MessageType, type WeixinMessage } from './wechat/types.js';
 // ---------------------------------------------------------------------------
 
 const MAX_MESSAGE_LENGTH = 4000;
+
+// daemon 自身编译产物路径（dist/main.js），注入 systemPrompt 供 Claude 通过 Bash 调用 push CLI。
+// 统一成正斜杠：避免 Bash 双引号内的反斜杠转义歧义，Node 在 Windows 也接受正斜杠路径。
+const CLI_PATH = fileURLToPath(import.meta.url).replace(/\\/g, '/');
 
 // Extensions eligible for auto-push when detected in Claude's response
 const AUTO_PUSH_EXTENSIONS = new Set([
@@ -555,6 +561,7 @@ async function sendToClaude(
       model: session.model,
       systemPrompt: [
         '你正在通过微信与用户对话，不是在终端里。不要让用户去终端操作。如果用户需要文件，直接输出文件地址就行，会自动识别解析推送文件到用户的微信中。',
+        `你可以主动给用户发微信通知（独立于你的正常回复）。运行 Bash：node "${CLI_PATH}" push '<消息>'（多行或含特殊字符的消息请走 stdin：printf '%s' '...' | node "${CLI_PATH}" push）。仅用于：任务开始确认、阶段性进度、完成通知、需要用户做决定时。不要用于普通对话回复，每次推送必须有实际信息价值，禁止刷屏。`,
         config.systemPrompt,
       ].filter(Boolean).join('\n'),
       abortController,
@@ -689,12 +696,39 @@ async function sendToClaude(
 // CLI
 // ---------------------------------------------------------------------------
 
+async function runPush(): Promise<void> {
+  // 优先取 argv[3]；为空则读 stdin（支持多行、规避 argv 引号转义问题）
+  let text = process.argv[3];
+  if (!text) {
+    try {
+      text = readFileSync(0, 'utf8');
+    } catch {
+      text = '';
+    }
+  }
+
+  const result = await pushText(text);
+  if (result.ok) {
+    console.log('✅ 已推送');
+    process.exit(0);
+  } else {
+    console.error(`❌ 推送失败: ${result.error}`);
+    process.exit(1);
+  }
+}
+
 const command = process.argv[2];
 
 if (command === 'setup') {
   runSetup().catch((err) => {
     logger.error('Setup failed', { error: err instanceof Error ? err.message : String(err) });
     console.error('设置失败:', err);
+    process.exit(1);
+  });
+} else if (command === 'push') {
+  runPush().catch((err) => {
+    logger.error('Push failed', { error: err instanceof Error ? err.message : String(err) });
+    console.error('推送失败:', err);
     process.exit(1);
   });
 } else {

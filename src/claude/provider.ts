@@ -125,6 +125,11 @@ export async function claudeQuery(options: QueryOptions): Promise<QueryResult> {
         cwd,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: { ...process.env },
+        // Windows: npm global CLIs ship as `claude.cmd`. Node's spawn() does not
+        // resolve `.cmd` shims without a shell, causing ENOENT (-4058). Delegate
+        // to cmd.exe on win32 only so PATHEXT resolves the shim; leave posix
+        // untouched to avoid shell-interpreting systemPrompt args.
+        shell: process.platform === 'win32',
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
