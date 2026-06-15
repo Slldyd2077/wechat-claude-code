@@ -93,6 +93,8 @@ export function handleStatus(ctx: CommandContext): CommandResult {
     `模型: ${s.model ?? '默认'}`,
     `会话ID: ${s.sdkSessionId ?? '无'}`,
     `状态: ${s.state}`,
+    `待接续会话: ${s.linkedSessionId ? s.linkedSessionId.slice(0, 8) + '…（下条消息 fork 接续）' : '无'}`,
+    `下条跳过背景注入: ${s.skipInjectOnce ? '是' : '否'}`,
   ];
   return { reply: lines.join('\n'), handled: true };
 }
@@ -244,9 +246,17 @@ export function handleResume(ctx: CommandContext, args: string): CommandResult {
   if (!args) return { reply: '用法: /resume <序号|名称|sessionId>\n先用 /sessions 查看列表', handled: true };
 
   const list = indexer.list();
-  const n = parseInt(args, 10);
-  let target = (!isNaN(n) && n >= 1 && n <= list.length) ? list[n - 1] : undefined;
-  if (!target) target = indexer.find(args);
+  const trimmed = args.trim();
+  let target: { sessionId: string; title: string } | undefined;
+  if (/^\d+$/.test(trimmed)) {
+    const n = parseInt(trimmed, 10);
+    if (n < 1 || n > list.length) {
+      return { reply: `序号超出范围（1-${list.length}），用 /sessions 查看列表`, handled: true };
+    }
+    target = list[n - 1];
+  } else {
+    target = indexer.find(trimmed);
+  }
 
   if (!target) return { reply: `未找到匹配「${args}」的会话，用 /sessions 查看列表`, handled: true };
 

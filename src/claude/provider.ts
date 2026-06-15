@@ -95,8 +95,9 @@ export async function claudeQuery(options: QueryOptions): Promise<QueryResult> {
     '--dangerously-skip-permissions',
   ];
 
+  // forkFrom 与 resume 互斥：调用方（main.ts sendToClaude）在 forkFrom 有值时须把 resume 置 undefined。
+  // 官方 --fork-session 仅 headless(-p) 可用，与 --resume <id> 配合，从该会话分支（非续写）。
   if (forkFrom) {
-    // fork 接续某窗口会话：官方 --fork-session 仅 headless(-p) 可用，与 --resume 配合
     args.push('--resume', forkFrom, '--fork-session');
   } else if (resume) {
     args.push('--resume', resume);
