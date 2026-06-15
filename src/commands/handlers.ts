@@ -27,6 +27,11 @@ const HELP_TEXT = `可用命令：
   /model [名称]     查看或切换 Claude 模型
   /prompt [内容]    查看或设置系统提示词（全局生效）
 
+会话路由：
+  /sessions         列出本机 Claude Code 会话
+  /resume <序号|名> 从某会话 fork 接续（带完整上下文）
+  /forget           下条消息不注入会话背景
+
 其他：
   /skills [full]    列出已安装的 skill（full 显示描述）
   /version          查看版本信息
@@ -215,6 +220,46 @@ export function handleSend(ctx: CommandContext, args: string): CommandResult {
   }
 
   return { handled: true, sendFile: resolved };
+}
+
+export function handleSessions(ctx: CommandContext): CommandResult {
+  const indexer = ctx.indexer;
+  if (!indexer) return { reply: '会话索引未启用', handled: true };
+  const all = indexer.list();
+  if (all.length === 0) return { reply: '暂无已索引的本机 Claude Code 会话', handled: true };
+  const top = all.slice(0, 20);
+  const lines = top.map((s, i) => {
+    const time = new Date(s.mtime).toLocaleString('zh-CN');
+    return `${i + 1}. ${s.title}\n   [${s.sessionId.slice(0, 8)}] ${s.project} · ${time}`;
+  });
+  return {
+    reply: `📋 本机 Claude Code 会话（显示最近 ${top.length} 条 / 共 ${all.length}）:\n\n${lines.join('\n\n')}\n\n用 /resume <序号|名称|id> 从某会话 fork 接续`,
+    handled: true,
+  };
+}
+
+export function handleResume(ctx: CommandContext, args: string): CommandResult {
+  const indexer = ctx.indexer;
+  if (!indexer) return { reply: '会话索引未启用', handled: true };
+  if (!args) return { reply: '用法: /resume <序号|名称|sessionId>\n先用 /sessions 查看列表', handled: true };
+
+  const list = indexer.list();
+  const n = parseInt(args, 10);
+  let target = (!isNaN(n) && n >= 1 && n <= list.length) ? list[n - 1] : undefined;
+  if (!target) target = indexer.find(args);
+
+  if (!target) return { reply: `未找到匹配「${args}」的会话，用 /sessions 查看列表`, handled: true };
+
+  ctx.updateSession({ linkedSessionId: target.sessionId });
+  return {
+    reply: `✅ 下条消息将从该会话 fork 接续（带完整上下文）:\n${target.title}\n[${target.sessionId.slice(0, 8)}]\n\n⚠️ 这是分支：之后的改动不回写原窗口会话。/clear 可退出接续回到普通对话。`,
+    handled: true,
+  };
+}
+
+export function handleForget(ctx: CommandContext): CommandResult {
+  ctx.updateSession({ skipInjectOnce: true });
+  return { reply: '✅ 下条消息不注入会话背景（仅本次）', handled: true };
 }
 
 export function handleUnknown(cmd: string, args: string): CommandResult {

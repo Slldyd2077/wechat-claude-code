@@ -1,7 +1,8 @@
 import type { Session } from '../session.js';
+import type { SessionIndexer } from '../sessions/indexer.js';
 import { findSkill } from '../claude/skill-scanner.js';
 import { logger } from '../logger.js';
-import { handleHelp, handleClear, handleCwd, handleModel, handleStatus, handleSkills, handleHistory, handleReset, handleCompact, handleUndo, handleVersion, handlePrompt, handleSend, handleUnknown } from './handlers.js';
+import { handleHelp, handleClear, handleCwd, handleModel, handleStatus, handleSkills, handleHistory, handleReset, handleCompact, handleUndo, handleVersion, handlePrompt, handleSend, handleSessions, handleResume, handleForget, handleUnknown } from './handlers.js';
 
 export interface CommandContext {
   accountId: string;
@@ -10,6 +11,8 @@ export interface CommandContext {
   clearSession: () => Session;
   getChatHistoryText?: (limit?: number) => string;
   text: string;
+  /** 本机会话索引（daemon 注入；/sessions /resume 用它）。 */
+  indexer?: SessionIndexer;
 }
 
 export interface CommandResult {
@@ -68,6 +71,12 @@ export function routeCommand(ctx: CommandContext): CommandResult {
       return handleCompact(ctx);
     case 'send':
       return handleSend(ctx, args);
+    case 'sessions':
+      return handleSessions(ctx);
+    case 'resume':
+      return handleResume(ctx, args);
+    case 'forget':
+      return handleForget(ctx);
     case 'version':
     case 'v':
       return handleVersion();

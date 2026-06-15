@@ -25,6 +25,9 @@ export interface QueryOptions {
   onBlockEnd?: () => Promise<void> | void;
   /** Optional abort controller to cancel the query (e.g. when user sends a new message). */
   abortController?: AbortController;
+  /** Fork source session-id: if set, runs `--resume <forkFrom> --fork-session` to branch off
+   *  that session (headless-only, officially supported). Takes precedence over `resume`. */
+  forkFrom?: string;
 }
 
 export interface QueryResult {
@@ -73,6 +76,7 @@ export async function claudeQuery(options: QueryOptions): Promise<QueryResult> {
     onText,
     onBlockEnd,
     abortController,
+    forkFrom,
   } = options;
 
   logger.info("Starting Claude CLI query", {
@@ -91,7 +95,12 @@ export async function claudeQuery(options: QueryOptions): Promise<QueryResult> {
     '--dangerously-skip-permissions',
   ];
 
-  if (resume) args.push('--resume', resume);
+  if (forkFrom) {
+    // fork 接续某窗口会话：官方 --fork-session 仅 headless(-p) 可用，与 --resume 配合
+    args.push('--resume', forkFrom, '--fork-session');
+  } else if (resume) {
+    args.push('--resume', resume);
+  }
   if (model) args.push('--model', model);
   if (systemPrompt) args.push('--append-system-prompt', systemPrompt);
 

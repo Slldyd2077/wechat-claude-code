@@ -22,6 +22,10 @@ export interface Session {
   state: SessionState;
   chatHistory: ChatMessage[];
   maxHistoryLength?: number;
+  /** 当前 fork 接续的本机会话 session-id；置位后 sendToClaude 走 fork resume 接续，并跳过自动背景注入。 */
+  linkedSessionId?: string;
+  /** /forget 标记：下一条消息不注入会话背景（单次，用后清）。 */
+  skipInjectOnce?: boolean;
 }
 
 const DEFAULT_MAX_HISTORY = 100;
